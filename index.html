@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>AR Live View</title>
+
+  <script src="https://aframe.io/releases/1.4.0/aframe.min.js"></script>
+  <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #000;
+      overflow: hidden;
+    }
+
+    /* ── Top HUD ── */
+    #hud {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 100;
+      padding: 14px 16px 10px;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.7), transparent);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    #hud .logo {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #4DFFA0;
+      text-transform: uppercase;
+    }
+
+    #hud .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #888;
+      transition: background 0.4s;
+      flex-shrink: 0;
+    }
+    #hud .status-dot.active { background: #4DFFA0; box-shadow: 0 0 6px #4DFFA0; }
+
+    #hud .status-text {
+      font-size: 12px;
+      color: rgba(255,255,255,0.6);
+      flex: 1;
+    }
+
+    /* ── Compass ring ── */
+    #compass-wrap {
+      position: fixed;
+      top: 60px;
+      right: 16px;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    #compass {
+      width: 44px; height: 44px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.2);
+      background: rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      transition: transform 0.1s linear;
+    }
+
+    #compass-deg {
+      font-size: 10px;
+      color: rgba(255,255,255,0.4);
+      letter-spacing: 1px;
+    }
+
+    /* ── Bottom info card ── */
+    #info-card {
+      position: fixed;
+      bottom: 24px; left: 16px; right: 16px;
+      z-index: 100;
+      background: rgba(10,10,20,0.85);
+      border: 1px solid rgba(77,255,160,0.2);
+      border-radius: 16px;
+      padding: 16px;
+      backdrop-filter: blur(12px);
+      transition: opacity 0.3s;
+    }
+
+    #info-card h3 {
+      font-size: 13px;
+      font-weight: 600;
+      color: #4DFFA0;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+
+    .poi-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .poi-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .poi-icon {
+      font-size: 18px;
+      width: 32px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
+    .poi-info { flex: 1; }
+
+    .poi-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .poi-dist {
+      font-size: 11px;
+      color: rgba(255,255,255,0.45);
+      margin-top: 1px;
+    }
+
+    .poi-bearing {
+      font-size: 11px;
+      color: #4DFFA0;
+      font-weight: 600;
+    }
+
+    /* ── Loading screen ── */
+    #loading {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      z-index: 200;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      transition: opacity 0.6s;
+    }
+
+    #loading .title {
+      font-size: 22px;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: 1px;
+    }
+
+    #loading .subtitle {
+      font-size: 13px;
+      color: rgba(255,255,255,0.45);
+      text-align: center;
+      max-width: 260px;
+      line-height: 1.6;
+    }
+
+    .spinner {
+      width: 40px; height: 40px;
+      border: 2px solid rgba(77,255,160,0.2);
+      border-top-color: #4DFFA0;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .step {
+      font-size: 12px;
+      color: rgba(255,255,255,0.35);
+      letter-spacing: 0.5px;
+    }
+
+    /* ── AR scene base ── */
+    a-scene { position: fixed; inset: 0; }
+
+    /* ── Desktop fallback ── */
+    #desktop-msg {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #0a0a0f;
+      z-index: 300;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 16px;
+      color: #fff;
+      text-align: center;
+      padding: 32px;
+    }
+
+    #desktop-msg .big { font-size: 40px; }
+    #desktop-msg h2 { font-size: 20px; font-weight: 700; }
+    #desktop-msg p { font-size: 14px; color: rgba(255,255,255,0.5); max-width: 300px; line-height: 1.7; }
+    #desktop-msg code {
+      background: rgba(77,255,160,0.1);
+      border: 1px solid rgba(77,255,160,0.3);
+      color: #4DFFA0;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Desktop notice -->
+  <div id="desktop-msg">
+    <div class="big">📱</div>
+    <h2>Open on your phone</h2>
+    <p>This AR app needs your phone's GPS, compass, and camera to work.</p>
+    <p style="color:rgba(255,255,255,0.3); font-size:12px;">Host this file and open the URL on mobile, or use a tool like ngrok / Glitch.</p>
+  </div>
+
+  <!-- Loading screen -->
+  <div id="loading">
+    <div class="title">AR Live View</div>
+    <div class="spinner"></div>
+    <div class="step" id="loading-step">Requesting location…</div>
+    <div class="subtitle">Allow camera and location when prompted</div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="logo">AR Live</div>
+    <div class="status-dot" id="status-dot"></div>
+    <div class="status-text" id="status-text">Waiting for GPS…</div>
+  </div>
+
+  <!-- Compass -->
+  <div id="compass-wrap">
+    <div id="compass">🧭</div>
+    <div id="compass-deg">---°</div>
+  </div>
+
+  <!-- POI list card -->
+  <div id="info-card">
+    <h3>Nearby Places</h3>
+    <div class="poi-list" id="poi-list">
+      <div class="poi-item">
+        <div class="poi-icon">⏳</div>
+        <div class="poi-info">
+          <div class="poi-name">Getting your location…</div>
+          <div class="poi-dist">Please allow GPS access</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AR Scene -->
+  <a-scene
+    id="ar-scene"
+    embedded
+    arjs="sourceType: webcam; videoTexture: true; debugUIEnabled: false;"
+    renderer="antialias: true; alpha: true;"
+    vr-mode-ui="enabled: false"
+    style="display:none;"
+  >
+    <a-camera
+      id="ar-camera"
+      gps-camera
+      rotation-reader
+    ></a-camera>
+  </a-scene>
+
+<script>
+// ─────────────────────────────────────────
+// CONFIGURATION
+// ─────────────────────────────────────────
+
+// Sample POIs - these will be replaced with real ones near you
+// after GPS loads. You can also hard-code your own places here!
+const SAMPLE_POIS = [
+  { name: "Coffee Shop",     icon: "☕", offsetLat:  0.0003, offsetLng:  0.0002 },
+  { name: "Restaurant",      icon: "🍽️", offsetLat: -0.0004, offsetLng:  0.0005 },
+  { name: "Park Entrance",   icon: "🌳", offsetLat:  0.0006, offsetLng: -0.0003 },
+  { name: "Bus Stop",        icon: "🚌", offsetLat: -0.0002, offsetLng: -0.0006 },
+  { name: "ATM",             icon: "🏧", offsetLat:  0.0001, offsetLng:  0.0008 },
+  { name: "Pharmacy",        icon: "💊", offsetLat: -0.0007, offsetLng:  0.0001 },
+];
+
+// ─────────────────────────────────────────
+// GLOBALS
+// ─────────────────────────────────────────
+let userLat = null;
+let userLng = null;
+let heading = 0;
+let pois = [];
+
+// ─────────────────────────────────────────
+// DETECT MOBILE
+// ─────────────────────────────────────────
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+if (!isMobile) {
+  document.getElementById('desktop-msg').style.display = 'flex';
+  document.getElementById('loading').style.display = 'none';
+}
+
+// ─────────────────────────────────────────
+// UTILITIES
+// ─────────────────────────────────────────
+
+// Haversine distance in meters between two GPS coords
+function distanceMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLng = (lng2 - lng1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 +
+            Math.cos(lat1 * Math.PI/180) * Math.cos(lat2 * Math.PI/180) *
+            Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+// Compass bearing from user to target (0° = North, 90° = East)
+function bearing(lat1, lng1, lat2, lng2) {
+  const dLng = (lng2 - lng1) * Math.PI / 180;
+  const y = Math.sin(dLng) * Math.cos(lat2 * Math.PI/180);
+  const x = Math.cos(lat1 * Math.PI/180) * Math.sin(lat2 * Math.PI/180) -
+            Math.sin(lat1 * Math.PI/180) * Math.cos(lat2 * Math.PI/180) * Math.cos(dLng);
+  return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+}
+
+function bearingLabel(deg) {
+  const dirs = ['N','NE','E','SE','S','SW','W','NW'];
+  return dirs[Math.round(deg / 45) % 8];
+}
+
+// ─────────────────────────────────────────
+// BUILD POIs FROM USER LOCATION
+// ─────────────────────────────────────────
+function buildPOIs(lat, lng) {
+  pois = SAMPLE_POIS.map((p, i) => ({
+    id: `poi-${i}`,
+    name: p.name,
+    icon: p.icon,
+    lat: lat + p.offsetLat,
+    lng: lng + p.offsetLng,
+  }));
+  return pois;
+}
+
+// ─────────────────────────────────────────
+// PLACE AR LABELS IN SCENE
+// ─────────────────────────────────────────
+function placeARLabels() {
+  const scene = document.getElementById('ar-scene');
+
+  pois.forEach(poi => {
+    // Remove if already exists
+    const old = document.getElementById(poi.id);
+    if (old) old.remove();
+
+    const dist = distanceMeters(userLat, userLng, poi.lat, poi.lng);
+
+    // Scale label size by distance (closer = bigger)
+    const scale = Math.max(5, Math.min(20, 60 / (dist / 10)));
+
+    // The gps-entity-place component from AR.js positions
+    // an entity at a real-world GPS coordinate!
+    const entity = document.createElement('a-entity');
+    entity.setAttribute('id', poi.id);
+    entity.setAttribute('gps-entity-place', `latitude: ${poi.lat}; longitude: ${poi.lng};`);
+    entity.setAttribute('look-at', '[gps-camera]');
+
+    // Outer container
+    entity.innerHTML = `
+      <a-plane
+        color="#0a0a1a"
+        opacity="0.85"
+        width="3.5"
+        height="1.2"
+        position="0 0 0"
+      ></a-plane>
+
+      <a-text
+        value="${poi.icon} ${poi.name}"
+        align="center"
+        color="white"
+        width="3"
+        position="0 0.15 0.01"
+        font="roboto"
+      ></a-text>
+
+      <a-text
+        value="${Math.round(dist)}m away"
+        align="center"
+        color="#4DFFA0"
+        width="2"
+        position="0 -0.2 0.01"
+        font="roboto"
+      ></a-text>
+    `;
+
+    entity.setAttribute('scale', `${scale} ${scale} ${scale}`);
+    scene.appendChild(entity);
+  });
+}
+
+// ─────────────────────────────────────────
+// UPDATE INFO CARD
+// ─────────────────────────────────────────
+function updateInfoCard() {
+  if (!userLat) return;
+
+  const sorted = [...pois].map(p => ({
+    ...p,
+    dist: distanceMeters(userLat, userLng, p.lat, p.lng),
+    bear: bearing(userLat, userLng, p.lat, p.lng),
+  })).sort((a, b) => a.dist - b.dist);
+
+  document.getElementById('poi-list').innerHTML = sorted.map(p => `
+    <div class="poi-item">
+      <div class="poi-icon">${p.icon}</div>
+      <div class="poi-info">
+        <div class="poi-name">${p.name}</div>
+        <div class="poi-dist">${Math.round(p.dist)}m</div>
+      </div>
+      <div class="poi-bearing">${bearingLabel(p.bear)}</div>
+    </div>
+  `).join('');
+}
+
+// ─────────────────────────────────────────
+// COMPASS (device orientation)
+// ─────────────────────────────────────────
+function initCompass() {
+  // iOS 13+ requires permission
+  if (typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function') {
+    DeviceOrientationEvent.requestPermission().catch(() => {});
+  }
+
+  window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+  window.addEventListener('deviceorientation', handleOrientation, true);
+}
+
+function handleOrientation(e) {
+  // alpha = compass heading (degrees from North)
+  let alpha = e.webkitCompassHeading || (e.alpha ? (360 - e.alpha) : 0);
+  heading = alpha;
+  document.getElementById('compass').style.transform = `rotate(${-alpha}deg)`;
+  document.getElementById('compass-deg').textContent = `${Math.round(alpha)}°`;
+}
+
+// ─────────────────────────────────────────
+// GPS
+// ─────────────────────────────────────────
+function setLoadingStep(text) {
+  document.getElementById('loading-step').textContent = text;
+}
+
+function initGPS() {
+  if (!navigator.geolocation) {
+    setLoadingStep('GPS not supported on this device');
+    return;
+  }
+
+  setLoadingStep('Requesting location…');
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      userLat = pos.coords.latitude;
+      userLng = pos.coords.longitude;
+
+      setLoadingStep('Building AR scene…');
+
+      // Build POIs around user
+      buildPOIs(userLat, userLng);
+
+      // Show AR scene
+      const scene = document.getElementById('ar-scene');
+      scene.style.display = 'block';
+
+      // Wait for scene to load, then place labels
+      scene.addEventListener('loaded', () => {
+        placeARLabels();
+        updateInfoCard();
+        hideLoading();
+
+        document.getElementById('status-dot').classList.add('active');
+        document.getElementById('status-text').textContent =
+          `GPS locked · ${pois.length} places nearby`;
+      });
+
+      // Watch position for movement
+      navigator.geolocation.watchPosition((p) => {
+        userLat = p.coords.latitude;
+        userLng = p.coords.longitude;
+        buildPOIs(userLat, userLng);
+        placeARLabels();
+        updateInfoCard();
+      }, null, { enableHighAccuracy: true });
+    },
+    (err) => {
+      setLoadingStep(`Location error: ${err.message}`);
+      document.getElementById('status-text').textContent = 'GPS unavailable';
+    },
+    { enableHighAccuracy: true, timeout: 15000 }
+  );
+}
+
+function hideLoading() {
+  const el = document.getElementById('loading');
+  el.style.opacity = '0';
+  setTimeout(() => el.style.display = 'none', 600);
+}
+
+// ─────────────────────────────────────────
+// BOOT
+// ─────────────────────────────────────────
+if (isMobile) {
+  initCompass();
+  initGPS();
+}
+</script>
+</body>
+</html>
